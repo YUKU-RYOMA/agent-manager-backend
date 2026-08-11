@@ -15,6 +15,7 @@ from ..core.time import utc_now
 from ..core.realtime import publish
 from ..core.queue import queue
 from ..core.permissions import AccessContext, access_context, ensure_workspace
+from ..core.audit import record_activity
 from ..schemas.common import CreateRequest
 from ..core.execution_state import transition
 
@@ -67,6 +68,12 @@ async def execution(task_id: str, body: CreateRequest, request: Request, context
         'agent_id': body.agent_id,
         'input': body.input,
     })
+    record_activity(
+        workspace_id=t['workspace_id'],
+        task_id=task_id,
+        activity_type='execution.queued',
+        content={'execution_id': e['id'], 'agent_id': body.agent_id},
+    )
     await emit(t['workspace_id'],'execution.queued',e['id'],e); return e
 @router.get('/api/v1/executions/{execution_id}')
 def execution_get(execution_id: str): return get('executions',execution_id)
@@ -76,6 +83,12 @@ def task_executions(task_id: str): return [e for e in repository.list('execution
 async def cancel(execution_id: str):
     e=get('executions',execution_id)
     transition(e, 'cancelled', now())
+    record_activity(
+        workspace_id=e['workspace_id'],
+        task_id=e['task_id'],
+        activity_type='execution.cancelled',
+        content={'execution_id': execution_id},
+    )
     await emit(e['workspace_id'], 'execution.cancelled', execution_id, e)
     return e
 @router.post('/api/v1/executions/{execution_id}/retry')
@@ -87,4 +100,10 @@ async def retry(execution_id: str):
           agent_id=original.get('agent_id'), status='queued', idempotency_key=None,
           retry_of=execution_id, input=original.get('input', {}))
     await emit(e['workspace_id'], 'execution.queued', e['id'], e)
+    record_activity(
+        workspace_id=e['workspace_id'],
+        task_id=e['task_id'],
+        activity_type='execution.retry_queued',
+        content={'execution_id': e['id'], 'retry_of': execution_id},
+    )
     return e
