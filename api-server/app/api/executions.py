@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field
 from ..core.store import store, events
 from ..core.time import utc_now
 from ..schemas.common import CreateRequest
+from ..core.execution_state import transition
 
 router = APIRouter()
 subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
@@ -63,9 +64,7 @@ def task_executions(task_id: str): return [e for e in store['executions'].values
 @router.post('/api/v1/executions/{execution_id}/cancel')
 async def cancel(execution_id: str):
     e=get('executions',execution_id)
-    if e['status'] in ('completed', 'failed', 'cancelled'):
-        raise HTTPException(409, 'Execution is already finished')
-    e['status']='cancelled'; e['finished_at']=now()
+    transition(e, 'cancelled', now())
     await emit(e['workspace_id'], 'execution.cancelled', execution_id, e)
     return e
 @router.post('/api/v1/executions/{execution_id}/retry')
