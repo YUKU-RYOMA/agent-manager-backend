@@ -11,6 +11,8 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from ..core.store import store, events
 from ..core.time import utc_now
+from ..core.realtime import publish
+from ..schemas.common import CreateRequest
 
 router = APIRouter()
 subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
@@ -22,7 +24,7 @@ def new(kind: str, **data: Any) -> dict[str, Any]:
     return item
 async def emit(workspace_id: str, event_type: str, entity_id: str, payload: Any = None):
     event = {"event_id": str(uuid4()), "event_type": event_type, "workspace_id": workspace_id, "entity_id": entity_id, "occurred_at": now(), "payload": payload}
-    events[workspace_id].append(event)
+    await publish(event)
     return event
 def get(kind: str, ident: str):
     obj = store[kind].get(ident)
@@ -51,7 +53,7 @@ class PatchRequest(BaseModel):
 @router.get('/api/v1/tasks/{task_id}/activities')
 def activities(task_id: str): return [a for a in store['activities'].values() if a['task_id']==task_id]
 @router.post('/api/v1/tasks/{task_id}/activities')
-async def add_activity(task_id: str, body: Create):
+async def add_activity(task_id: str, body: CreateRequest):
     t=get('tasks',task_id); a=new('activities',workspace_id=t['workspace_id'],task_id=task_id,type=body.name or 'note',content=body.input); await emit(t['workspace_id'],'activity.created',a['id'],a); return a
 @router.get('/api/v1/workspaces/{workspace_id}/inbox')
 def inbox(workspace_id: str): return [i for i in store['inbox_items'].values() if i['workspace_id']==workspace_id]

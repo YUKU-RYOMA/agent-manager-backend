@@ -1,5 +1,20 @@
 # API server
 
+## Setup
+
+```powershell
+Set-Location .\api-server
+powershell -ExecutionPolicy Bypass -File .\setup.ps1
+```
+
+## Test
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+## Run
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\run.ps1
 ```
