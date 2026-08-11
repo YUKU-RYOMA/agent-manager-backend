@@ -14,6 +14,7 @@ from ..core.repositories import repository
 from ..core.time import utc_now
 from ..core.realtime import publish
 from ..schemas.common import CreateRequest, PatchRequest
+from ..schemas.mcp import MCPConnectionPatch, MCPConnectionRequest
 
 router = APIRouter()
 subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
@@ -67,7 +68,7 @@ def mcp_connections(workspace_id: str):
     return [c for c in repository.list('mcp_connections') if c['workspace_id'] == workspace_id]
 
 @router.post('/api/v1/mcp-connections')
-async def create_mcp_connection(body: CreateRequest):
+async def create_mcp_connection(body: MCPConnectionRequest):
     connection = new('mcp_connections', workspace_id=body.workspace_id,
                      name=body.name or 'MCP connection', transport=body.transport,
                      endpoint=body.endpoint, command=body.command,
@@ -76,7 +77,7 @@ async def create_mcp_connection(body: CreateRequest):
     return connection
 
 @router.patch('/api/v1/mcp-connections/{connection_id}')
-def patch_mcp_connection(connection_id: str, body: PatchRequest):
+def patch_mcp_connection(connection_id: str, body: MCPConnectionPatch):
     connection = get('mcp_connections', connection_id)
     connection.update({k: v for k, v in body.model_dump().items() if v is not None})
     connection['updated_at'] = now()
@@ -85,6 +86,16 @@ def patch_mcp_connection(connection_id: str, body: PatchRequest):
 @router.post('/api/v1/mcp-connections/{connection_id}/test')
 def test_mcp_connection(connection_id: str):
     connection = get('mcp_connections', connection_id)
-    connection['status'] = 'available' if connection.get('endpoint') or connection.get('command') else 'invalid'
+    if connection['transport'] == 'stdio' and not connection.get('command'):
+        connection['status'] = 'invalid'
+    elif connection['transport'] in {'sse', 'streamable_http'} and not connection.get('endpoint'):
+        connection['status'] = 'invalid'
+    else:
+        connection['status'] = 'configured'
     connection['tested_at'] = now()
-    return {'connection_id': connection_id, 'status': connection['status']}
+    return {
+        'connection_id': connection_id,
+        'status': connection['status'],
+        'transport': connection['transport'],
+        'tested_at': connection['tested_at'],
+    }
