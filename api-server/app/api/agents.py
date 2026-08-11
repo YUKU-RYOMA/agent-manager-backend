@@ -9,7 +9,8 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from ..core.store import store, events
+from ..core.store import events
+from ..core.repositories import repository
 from ..core.time import utc_now
 from ..core.realtime import publish
 from ..schemas.common import CreateRequest, PatchRequest
@@ -20,14 +21,14 @@ subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
 def now() -> str: return utc_now()
 def new(kind: str, **data: Any) -> dict[str, Any]:
     item = {"id": str(uuid4()), "created_at": now(), "updated_at": now(), **data}
-    store[kind][item["id"]] = item
+    repository.create(kind, item)
     return item
 async def emit(workspace_id: str, event_type: str, entity_id: str, payload: Any = None):
     event = {"event_id": str(uuid4()), "event_type": event_type, "workspace_id": workspace_id, "entity_id": entity_id, "occurred_at": now(), "payload": payload}
     await publish(event)
     return event
 def get(kind: str, ident: str):
-    obj = store[kind].get(ident)
+    obj = repository.get(kind, ident)
     if not obj: raise HTTPException(404, f"{kind[:-1].capitalize()} not found")
     return obj
 
@@ -54,7 +55,7 @@ class PatchRequest(BaseModel):
 async def create_agent(body: CreateRequest):
     a=new('agents', workspace_id=body.workspace_id, name=body.name or 'Agent', instructions=body.instructions, capabilities=body.capabilities, paused=False); await emit(body.workspace_id,'agent.created',a['id'],a); return a
 @router.get('/api/v1/workspaces/{workspace_id}/agents')
-def agents(workspace_id: str): return [a for a in store['agents'].values() if a['workspace_id']==workspace_id]
+def agents(workspace_id: str): return [a for a in repository.list('agents') if a['workspace_id']==workspace_id]
 @router.patch('/api/v1/agents/{agent_id}')
 def patch_agent(agent_id: str, body: PatchRequest):
     a=get('agents',agent_id); a.update({k:v for k,v in body.model_dump().items() if v is not None}); return a
@@ -63,7 +64,7 @@ def pause_agent(agent_id: str): a=get('agents',agent_id); a['paused']=True; retu
 
 @router.get('/api/v1/workspaces/{workspace_id}/mcp-connections')
 def mcp_connections(workspace_id: str):
-    return [c for c in store['mcp_connections'].values() if c['workspace_id'] == workspace_id]
+    return [c for c in repository.list('mcp_connections') if c['workspace_id'] == workspace_id]
 
 @router.post('/api/v1/mcp-connections')
 async def create_mcp_connection(body: CreateRequest):

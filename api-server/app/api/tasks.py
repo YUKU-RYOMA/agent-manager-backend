@@ -9,7 +9,8 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from ..core.store import store, events
+from ..core.store import events
+from ..core.repositories import repository
 from ..core.time import utc_now
 from ..core.realtime import publish
 from ..schemas.common import CreateRequest, PatchRequest
@@ -20,14 +21,14 @@ subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
 def now() -> str: return utc_now()
 def new(kind: str, **data: Any) -> dict[str, Any]:
     item = {"id": str(uuid4()), "created_at": now(), "updated_at": now(), **data}
-    store[kind][item["id"]] = item
+    repository.create(kind, item)
     return item
 async def emit(workspace_id: str, event_type: str, entity_id: str, payload: Any = None):
     event = {"event_id": str(uuid4()), "event_type": event_type, "workspace_id": workspace_id, "entity_id": entity_id, "occurred_at": now(), "payload": payload}
     await publish(event)
     return event
 def get(kind: str, ident: str):
-    obj = store[kind].get(ident)
+    obj = repository.get(kind, ident)
     if not obj: raise HTTPException(404, f"{kind[:-1].capitalize()} not found")
     return obj
 
@@ -52,7 +53,7 @@ class PatchRequest(BaseModel):
 
 @router.get('/api/v1/workspaces/{workspace_id}')
 def workspace(workspace_id: str):
-    return store['workspaces'].get(workspace_id) or new('workspaces', id=workspace_id, name='Workspace')
+    return repository.get('workspaces', workspace_id) or new('workspaces', id=workspace_id, name='Workspace')
 
 @router.post('/api/v1/boards')
 async def create_board(body: CreateRequest):
@@ -64,7 +65,7 @@ def board(board_id: str): return get('boards', board_id)
 async def patch_board(board_id: str, body: PatchRequest):
     b=get('boards',board_id); b.update({k:v for k,v in body.model_dump().items() if v is not None}); b['updated_at']=now(); return b
 @router.get('/api/v1/boards/{board_id}/tasks')
-def board_tasks(board_id: str): return [t for t in store['tasks'].values() if t.get('board_id') == board_id]
+def board_tasks(board_id: str): return [t for t in repository.list('tasks') if t.get('board_id') == board_id]
 
 @router.post('/api/v1/tasks')
 async def create_task(body: CreateRequest):

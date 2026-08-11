@@ -8,7 +8,8 @@ from uuid import uuid4
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from ..core.store import store, events
+from ..core.store import events
+from ..core.repositories import repository
 from ..core.time import utc_now
 from ..core.realtime import publish, subscribers
 
@@ -16,14 +17,14 @@ router = APIRouter()
 def now() -> str: return utc_now()
 def new(kind: str, **data: Any) -> dict[str, Any]:
     item = {"id": str(uuid4()), "created_at": now(), "updated_at": now(), **data}
-    store[kind][item["id"]] = item
+    repository.create(kind, item)
     return item
 async def emit(workspace_id: str, event_type: str, entity_id: str, payload: Any = None):
     event = {"event_id": str(uuid4()), "event_type": event_type, "workspace_id": workspace_id, "entity_id": entity_id, "occurred_at": now(), "payload": payload}
     await publish(event)
     return event
 def get(kind: str, ident: str):
-    obj = store[kind].get(ident)
+    obj = repository.get(kind, ident)
     if not obj: raise HTTPException(404, f"{kind[:-1].capitalize()} not found")
     return obj
 
@@ -57,5 +58,4 @@ async def stream(workspace_id: str):
                 yield f"id: {event['event_id']}\ndata: {json.dumps(event)}\n\n"
         finally: subscribers[workspace_id].remove(q)
     return StreamingResponse(gen(), media_type='text/event-stream')
-
 
