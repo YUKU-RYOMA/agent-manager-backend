@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from ..core.store import store, events
 from ..core.time import utc_now
+from ..core.realtime import publish
 from ..schemas.common import CreateRequest
 from ..core.execution_state import transition
 
@@ -24,7 +25,7 @@ def new(kind: str, **data: Any) -> dict[str, Any]:
     return item
 async def emit(workspace_id: str, event_type: str, entity_id: str, payload: Any = None):
     event = {"event_id": str(uuid4()), "event_type": event_type, "workspace_id": workspace_id, "entity_id": entity_id, "occurred_at": now(), "payload": payload}
-    events[workspace_id].append(event)
+    await publish(event)
     return event
 def get(kind: str, ident: str):
     obj = store[kind].get(ident)
