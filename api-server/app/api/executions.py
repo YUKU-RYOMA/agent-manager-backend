@@ -13,6 +13,7 @@ from ..core.store import events
 from ..core.repositories import repository
 from ..core.time import utc_now
 from ..core.realtime import publish
+from ..core.queue import queue
 from ..schemas.common import CreateRequest
 from ..core.execution_state import transition
 
@@ -58,6 +59,12 @@ async def execution(task_id: str, body: CreateRequest, request: Request):
     for e in repository.list('executions'):
         if key and e.get('idempotency_key')==key: return e
     e=new('executions',workspace_id=t['workspace_id'],task_id=task_id,agent_id=body.agent_id,status='queued',idempotency_key=key, input=body.input)
+    queue.enqueue({
+        'execution_id': e['id'],
+        'task_id': task_id,
+        'agent_id': body.agent_id,
+        'input': body.input,
+    })
     await emit(t['workspace_id'],'execution.queued',e['id'],e); return e
 @router.get('/api/v1/executions/{execution_id}')
 def execution_get(execution_id: str): return get('executions',execution_id)
