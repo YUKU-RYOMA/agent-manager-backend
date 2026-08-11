@@ -1,0 +1,54 @@
+name: API tests
+
+on:
+  pull_request:
+    paths:
+      - "api-server/**"
+      - ".github/workflows/api-tests.yml"
+  push:
+    branches: [main]
+    paths:
+      - "api-server/**"
+      - ".github/workflows/api-tests.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: api-server
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: api-server/requirements.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Validate OpenAPI schema
+        run: |
+          python - <<'PY'
+          from app.main import app
+
+          schema = app.openapi()
+          required_paths = {
+              "/api/v1/tasks",
+              "/api/v1/agents",
+              "/api/v1/tasks/{task_id}/executions",
+              "/api/v1/workspaces/{workspace_id}/events",
+          }
+          missing = required_paths.difference(schema["paths"])
+          if missing:
+              raise SystemExit(f"Missing OpenAPI paths: {sorted(missing)}")
+          print(f"Validated {len(schema['paths'])} OpenAPI paths")
+          PY
