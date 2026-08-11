@@ -1,0 +1,88 @@
+from __future__ import annotations
+
+import asyncio
+import json
+from collections import defaultdict
+from typing import Any, AsyncIterator
+from uuid import uuid4
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
+from ..core.store import store, events
+from ..core.time import utc_now
+
+router = APIRouter()
+subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
+
+def now() -> str: return utc_now()
+def new(kind: str, **data: Any) -> dict[str, Any]:
+    item = {"id": str(uuid4()), "created_at": now(), "updated_at": now(), **data}
+    store[kind][item["id"]] = item
+    return item
+async def emit(workspace_id: str, event_type: str, entity_id: str, payload: Any = None):
+    event = {"event_id": str(uuid4()), "event_type": event_type, "workspace_id": workspace_id, "entity_id": entity_id, "occurred_at": now(), "payload": payload}
+    events[workspace_id].append(event)
+    return event
+def get(kind: str, ident: str):
+    obj = store[kind].get(ident)
+    if not obj: raise HTTPException(404, f"{kind[:-1].capitalize()} not found")
+    return obj
+
+class CreateRequest(BaseModel):
+    workspace_id: str
+    name: str | None = None
+    title: str | None = None
+    description: str | None = None
+    board_id: str | None = None
+    agent_id: str | None = None
+    column_id: str | None = None
+    instructions: str | None = None
+    capabilities: list[str] = Field(default_factory=list)
+    transport: str | None = None
+    endpoint: str | None = None
+    command: str | None = None
+    input: dict[str, Any] = Field(default_factory=dict)
+
+class PatchRequest(BaseModel):
+    name: str | None = None; title: str | None = None; description: str | None = None
+    status: str | None = None; paused: bool | None = None; column_id: str | None = None
+
+@router.post('/api/v1/agents')
+async def create_agent(body: Create):
+    a=new('agents', workspace_id=body.workspace_id, name=body.name or 'Agent', instructions=body.instructions, capabilities=body.capabilities, paused=False); await emit(body.workspace_id,'agent.created',a['id'],a); return a
+@router.get('/api/v1/workspaces/{workspace_id}/agents')
+def agents(workspace_id: str): return [a for a in store['agents'].values() if a['workspace_id']==workspace_id]
+@router.patch('/api/v1/agents/{agent_id}')
+def patch_agent(agent_id: str, body: Patch):
+    a=get('agents',agent_id); a.update({k:v for k,v in body.model_dump().items() if v is not None}); return a
+@router.post('/api/v1/agents/{agent_id}/pause')
+def pause_agent(agent_id: str): a=get('agents',agent_id); a['paused']=True; return a
+
+@router.get('/api/v1/workspaces/{workspace_id}/mcp-connections')
+def mcp_connections(workspace_id: str):
+    return [c for c in store['mcp_connections'].values() if c['workspace_id'] == workspace_id]
+
+@router.post('/api/v1/mcp-connections')
+async def create_mcp_connection(body: Create):
+    connection = new('mcp_connections', workspace_id=body.workspace_id,
+                     name=body.name or 'MCP connection', transport=body.transport,
+                     endpoint=body.endpoint, command=body.command,
+                     capabilities=body.capabilities, status='untested')
+    await emit(body.workspace_id, 'mcp_connection.created', connection['id'], connection)
+    return connection
+
+@router.patch('/api/v1/mcp-connections/{connection_id}')
+def patch_mcp_connection(connection_id: str, body: Patch):
+    connection = get('mcp_connections', connection_id)
+    connection.update({k: v for k, v in body.model_dump().items() if v is not None})
+    connection['updated_at'] = now()
+    return connection
+
+@router.post('/api/v1/mcp-connections/{connection_id}/test')
+def test_mcp_connection(connection_id: str):
+    connection = get('mcp_connections', connection_id)
+    connection['status'] = 'available' if connection.get('endpoint') or connection.get('command') else 'invalid'
+    connection['tested_at'] = now()
+    return {'connection_id': connection_id, 'status': connection['status']}
+
