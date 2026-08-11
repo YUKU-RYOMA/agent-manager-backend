@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from ..core.store import store, events
 from ..core.time import utc_now
+from ..schemas.common import CreateRequest
 
 router = APIRouter()
 subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
@@ -51,7 +52,7 @@ class PatchRequest(BaseModel):
 @router.get('/api/v1/tasks/{task_id}/activities')
 def activities(task_id: str): return [a for a in store['activities'].values() if a['task_id']==task_id]
 @router.post('/api/v1/tasks/{task_id}/activities')
-async def add_activity(task_id: str, body: Create):
+async def add_activity(task_id: str, body: CreateRequest):
     t=get('tasks',task_id); a=new('activities',workspace_id=t['workspace_id'],task_id=task_id,type=body.name or 'note',content=body.input); await emit(t['workspace_id'],'activity.created',a['id'],a); return a
 @router.get('/api/v1/workspaces/{workspace_id}/inbox')
 def inbox(workspace_id: str): return [i for i in store['inbox_items'].values() if i['workspace_id']==workspace_id]

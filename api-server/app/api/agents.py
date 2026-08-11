@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from ..core.store import store, events
 from ..core.time import utc_now
+from ..schemas.common import CreateRequest, PatchRequest
 
 router = APIRouter()
 subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
@@ -49,12 +50,12 @@ class PatchRequest(BaseModel):
     status: str | None = None; paused: bool | None = None; column_id: str | None = None
 
 @router.post('/api/v1/agents')
-async def create_agent(body: Create):
+async def create_agent(body: CreateRequest):
     a=new('agents', workspace_id=body.workspace_id, name=body.name or 'Agent', instructions=body.instructions, capabilities=body.capabilities, paused=False); await emit(body.workspace_id,'agent.created',a['id'],a); return a
 @router.get('/api/v1/workspaces/{workspace_id}/agents')
 def agents(workspace_id: str): return [a for a in store['agents'].values() if a['workspace_id']==workspace_id]
 @router.patch('/api/v1/agents/{agent_id}')
-def patch_agent(agent_id: str, body: Patch):
+def patch_agent(agent_id: str, body: PatchRequest):
     a=get('agents',agent_id); a.update({k:v for k,v in body.model_dump().items() if v is not None}); return a
 @router.post('/api/v1/agents/{agent_id}/pause')
 def pause_agent(agent_id: str): a=get('agents',agent_id); a['paused']=True; return a
@@ -64,7 +65,7 @@ def mcp_connections(workspace_id: str):
     return [c for c in store['mcp_connections'].values() if c['workspace_id'] == workspace_id]
 
 @router.post('/api/v1/mcp-connections')
-async def create_mcp_connection(body: Create):
+async def create_mcp_connection(body: CreateRequest):
     connection = new('mcp_connections', workspace_id=body.workspace_id,
                      name=body.name or 'MCP connection', transport=body.transport,
                      endpoint=body.endpoint, command=body.command,
@@ -73,7 +74,7 @@ async def create_mcp_connection(body: Create):
     return connection
 
 @router.patch('/api/v1/mcp-connections/{connection_id}')
-def patch_mcp_connection(connection_id: str, body: Patch):
+def patch_mcp_connection(connection_id: str, body: PatchRequest):
     connection = get('mcp_connections', connection_id)
     connection.update({k: v for k, v in body.model_dump().items() if v is not None})
     connection['updated_at'] = now()
@@ -85,4 +86,3 @@ def test_mcp_connection(connection_id: str):
     connection['status'] = 'available' if connection.get('endpoint') or connection.get('command') else 'invalid'
     connection['tested_at'] = now()
     return {'connection_id': connection_id, 'status': connection['status']}
-
