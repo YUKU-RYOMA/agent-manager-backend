@@ -60,7 +60,13 @@ async def execution(task_id: str, body: CreateRequest, request: Request, context
     t=get('tasks',task_id); key=request.headers.get('Idempotency-Key')
     ensure_workspace(context, t['workspace_id'])
     for e in repository.list('executions'):
-        if key and e.get('idempotency_key')==key: return e
+        if (
+            key
+            and e.get('idempotency_key') == key
+            and e.get('workspace_id') == t['workspace_id']
+            and e.get('task_id') == task_id
+        ):
+            return e
     e=new('executions',workspace_id=t['workspace_id'],task_id=task_id,agent_id=body.agent_id,status='queued',idempotency_key=key, input=body.input)
     queue.enqueue({
         'execution_id': e['id'],
