@@ -11,6 +11,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from ..core.store import store, events
 from ..core.time import utc_now
+from ..schemas.common import CreateRequest
 
 router = APIRouter()
 subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
@@ -49,7 +50,7 @@ class PatchRequest(BaseModel):
     status: str | None = None; paused: bool | None = None; column_id: str | None = None
 
 @router.post('/api/v1/tasks/{task_id}/executions')
-async def execution(task_id: str, body: Create, request: Request):
+async def execution(task_id: str, body: CreateRequest, request: Request):
     t=get('tasks',task_id); key=request.headers.get('Idempotency-Key')
     for e in store['executions'].values():
         if key and e.get('idempotency_key')==key: return e
@@ -77,4 +78,3 @@ async def retry(execution_id: str):
           retry_of=execution_id, input=original.get('input', {}))
     await emit(e['workspace_id'], 'execution.queued', e['id'], e)
     return e
-
