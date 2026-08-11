@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any, AsyncIterator
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from ..core.store import events
@@ -14,6 +14,7 @@ from ..core.repositories import repository
 from ..core.time import utc_now
 from ..core.realtime import publish
 from ..core.queue import queue
+from ..core.permissions import AccessContext, access_context, ensure_workspace
 from ..schemas.common import CreateRequest
 from ..core.execution_state import transition
 
@@ -54,8 +55,9 @@ class PatchRequest(BaseModel):
     status: str | None = None; paused: bool | None = None; column_id: str | None = None
 
 @router.post('/api/v1/tasks/{task_id}/executions')
-async def execution(task_id: str, body: CreateRequest, request: Request):
+async def execution(task_id: str, body: CreateRequest, request: Request, context: AccessContext = Depends(access_context)):
     t=get('tasks',task_id); key=request.headers.get('Idempotency-Key')
+    ensure_workspace(context, t['workspace_id'])
     for e in repository.list('executions'):
         if key and e.get('idempotency_key')==key: return e
     e=new('executions',workspace_id=t['workspace_id'],task_id=task_id,agent_id=body.agent_id,status='queued',idempotency_key=key, input=body.input)

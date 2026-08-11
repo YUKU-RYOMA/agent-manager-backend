@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any, AsyncIterator
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from ..core.store import events
@@ -15,6 +15,7 @@ from ..core.time import utc_now
 from ..core.realtime import publish
 from ..schemas.common import CreateRequest, PatchRequest
 from ..schemas.mcp import MCPConnectionPatch, MCPConnectionRequest
+from ..core.permissions import AccessContext, access_context, ensure_workspace
 
 router = APIRouter()
 subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
@@ -53,7 +54,8 @@ class PatchRequest(BaseModel):
     status: str | None = None; paused: bool | None = None; column_id: str | None = None
 
 @router.post('/api/v1/agents')
-async def create_agent(body: CreateRequest):
+async def create_agent(body: CreateRequest, context: AccessContext = Depends(access_context)):
+    ensure_workspace(context, body.workspace_id)
     a=new('agents', workspace_id=body.workspace_id, name=body.name or 'Agent', instructions=body.instructions, capabilities=body.capabilities, paused=False); await emit(body.workspace_id,'agent.created',a['id'],a); return a
 @router.get('/api/v1/workspaces/{workspace_id}/agents')
 def agents(workspace_id: str): return [a for a in repository.list('agents') if a['workspace_id']==workspace_id]
@@ -68,7 +70,8 @@ def mcp_connections(workspace_id: str):
     return [c for c in repository.list('mcp_connections') if c['workspace_id'] == workspace_id]
 
 @router.post('/api/v1/mcp-connections')
-async def create_mcp_connection(body: MCPConnectionRequest):
+async def create_mcp_connection(body: MCPConnectionRequest, context: AccessContext = Depends(access_context)):
+    ensure_workspace(context, body.workspace_id)
     connection = new('mcp_connections', workspace_id=body.workspace_id,
                      name=body.name or 'MCP connection', transport=body.transport,
                      endpoint=body.endpoint, command=body.command,

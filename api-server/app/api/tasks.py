@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any, AsyncIterator
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from ..core.store import events
@@ -14,6 +14,7 @@ from ..core.repositories import repository
 from ..core.time import utc_now
 from ..core.realtime import publish
 from ..schemas.common import CreateRequest, PatchRequest
+from ..core.permissions import AccessContext, access_context, ensure_workspace
 
 router = APIRouter()
 subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
@@ -56,7 +57,8 @@ def workspace(workspace_id: str):
     return repository.get('workspaces', workspace_id) or new('workspaces', id=workspace_id, name='Workspace')
 
 @router.post('/api/v1/boards')
-async def create_board(body: CreateRequest):
+async def create_board(body: CreateRequest, context: AccessContext = Depends(access_context)):
+    ensure_workspace(context, body.workspace_id)
     board = new('boards', workspace_id=body.workspace_id, name=body.name or 'Board', columns=[])
     await emit(body.workspace_id, 'board.created', board['id'], board); return board
 @router.get('/api/v1/boards/{board_id}')
@@ -68,7 +70,8 @@ async def patch_board(board_id: str, body: PatchRequest):
 def board_tasks(board_id: str): return [t for t in repository.list('tasks') if t.get('board_id') == board_id]
 
 @router.post('/api/v1/tasks')
-async def create_task(body: CreateRequest):
+async def create_task(body: CreateRequest, context: AccessContext = Depends(access_context)):
+    ensure_workspace(context, body.workspace_id)
     task=new('tasks', workspace_id=body.workspace_id, board_id=body.board_id, title=body.title or 'Untitled', description=body.description, column_id=body.column_id, status='todo')
     await emit(body.workspace_id,'task.created',task['id'],task); return task
 @router.get('/api/v1/tasks/{task_id}')
